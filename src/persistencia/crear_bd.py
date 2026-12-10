@@ -82,6 +82,17 @@ def crear_tablas() -> None:
                 FOREIGN KEY (empleado_id) REFERENCES empleado(id)
             );
             """,
+            # Tabla intermedia: un empleado puede estar en varios proyectos
+            # y un proyecto puede tener varios empleados (relación muchos a muchos).
+            """
+            CREATE TABLE IF NOT EXISTS empleado_proyecto (
+                empleado_id INTEGER NOT NULL,
+                proyecto_id INTEGER NOT NULL,
+                PRIMARY KEY (empleado_id, proyecto_id),
+                FOREIGN KEY (empleado_id) REFERENCES empleado(id) ON DELETE CASCADE,
+                FOREIGN KEY (proyecto_id) REFERENCES proyecto(id) ON DELETE CASCADE
+            );
+            """,
         ]
     elif motor == "mysql":
         sentencias = [
@@ -134,6 +145,17 @@ def crear_tablas() -> None:
                 empleado_id INT NOT NULL UNIQUE,
                 CONSTRAINT fk_usuario_empleado
                     FOREIGN KEY (empleado_id) REFERENCES empleado(id)
+            );
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS empleado_proyecto (
+                empleado_id INT NOT NULL,
+                proyecto_id INT NOT NULL,
+                PRIMARY KEY (empleado_id, proyecto_id),
+                CONSTRAINT fk_asignacion_empleado
+                    FOREIGN KEY (empleado_id) REFERENCES empleado(id) ON DELETE CASCADE,
+                CONSTRAINT fk_asignacion_proyecto
+                    FOREIGN KEY (proyecto_id) REFERENCES proyecto(id) ON DELETE CASCADE
             );
             """,
         ]

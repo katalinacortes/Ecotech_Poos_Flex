@@ -4,8 +4,9 @@ import urllib.error
 import urllib.request
 
 from dominio.registro_tiempo import RegistroTiempo
+from persistencia.asignacion_dao import AsignacionProyectoDAO
+from persistencia.departamento_dao import DepartamentoDAO
 from persistencia.empleado_dao import EmpleadoDAO
-from persistencia.proyecto_dao import ProyectoDAO
 from persistencia.registro_tiempo_dao import RegistroTiempoDAO
 from persistencia.usuario_dao import UsuarioDAO
 from presentacion.entrada import leer_con_valor, leer_password
@@ -94,6 +95,21 @@ class MenuEmpleado:
         print(f"Salario: {emp.salario}")
         print(f"Fecha inicio contrato: {emp.fecha_inicio_contrato}")
 
+        nombre_depto = "Sin departamento"
+        if emp.departamento_id is not None:
+            for d in DepartamentoDAO.listar():
+                if d.id == emp.departamento_id:
+                    nombre_depto = d.nombre
+        print(f"Departamento: {nombre_depto}")
+
+        proyectos = AsignacionProyectoDAO.proyectos_de_empleado(emp.id)
+        if proyectos:
+            print("Proyectos asignados:")
+            for p in proyectos:
+                print(f"  - {p.nombre_proyecto}")
+        else:
+            print("Proyectos asignados: ninguno")
+
     def _editar_perfil(self) -> None:
         emp = EmpleadoDAO.buscar_por_id(self.empleado_id)
         if emp is None:
@@ -162,19 +178,19 @@ class MenuEmpleado:
 
     def _registrar_tiempo(self) -> None:
         try:
-            proyectos = ProyectoDAO.listar()
+            # Solo se puede registrar tiempo en los proyectos asignados al empleado.
+            proyectos = AsignacionProyectoDAO.proyectos_de_empleado(self.empleado_id)
             if not proyectos:
-                print("No hay proyectos registrados. Pide a un administrador que cree uno.")
+                print("No tienes proyectos asignados. Pide a un administrador que te asigne uno.")
                 return
 
-            print("\n=== PROYECTOS DISPONIBLES ===")
+            print("\n=== MIS PROYECTOS ===")
             for p in proyectos:
                 print(f"  {p.id}. {p.nombre_proyecto}")
 
             id_proyecto = self._leer_entero("ID del proyecto: ")
-            proyecto = ProyectoDAO.buscar_por_id(id_proyecto)
-            if proyecto is None:
-                print("El proyecto indicado no existe.")
+            if id_proyecto not in {p.id for p in proyectos}:
+                print("Ese proyecto no está en tu lista de proyectos asignados.")
                 return
             fecha_reg = self._leer_fecha_opcional("Fecha (YYYY-MM-DD, vacío = hoy): ") or date.today()
             horas = self._leer_flotante("Horas trabajadas: ")

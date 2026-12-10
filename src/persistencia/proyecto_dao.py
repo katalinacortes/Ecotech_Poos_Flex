@@ -132,6 +132,8 @@ class ProyectoDAO:
         cursor = conexion.cursor()
         try:
             m = cls._marcador()
+            # Primero se quitan las asignaciones de empleados a este proyecto, luego el proyecto.
+            cursor.execute(f"DELETE FROM empleado_proyecto WHERE proyecto_id = {m}", (id_proyecto,))
             sql = f"DELETE FROM proyecto WHERE id = {m}"
             cursor.execute(sql, (id_proyecto,))
             conexion.commit()

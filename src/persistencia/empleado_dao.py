@@ -20,14 +20,30 @@ class EmpleadoDAO:
 
     @classmethod
     def _fila_a_empleado(cls, fila: tuple) -> Empleado:
-        id_empleado, nombre, correo, salario, fecha_inicio = fila
+        id_empleado, nombre, correo, salario, fecha_inicio, departamento_id = fila
         return Empleado(
             nombre=nombre,
             correo=correo,
             salario=float(salario),
             fecha_inicio_contrato=cls._convertir_fecha(fecha_inicio),
+            departamento_id=departamento_id,
             id=id_empleado,
         )
+
+    @classmethod
+    def asignar_departamento(cls, id_empleado: int, id_departamento: int | None) -> int:
+        """Asigna un departamento al empleado (o lo quita si id_departamento es None)."""
+        conexion = abrir_conexion()
+        cursor = conexion.cursor()
+        try:
+            m = cls._marcador()
+            sql = f"UPDATE empleado SET departamento_id = {m} WHERE id = {m}"
+            cursor.execute(sql, (id_departamento, id_empleado))
+            conexion.commit()
+            return cursor.rowcount
+        finally:
+            cursor.close()
+            conexion.close()
 
     @classmethod
     def insertar(cls, empleado: Empleado) -> Empleado:
@@ -66,7 +82,7 @@ class EmpleadoDAO:
         cursor = conexion.cursor()
         try:
             sql = """
-                SELECT id, nombre, correo, salario, fecha_inicio_contrato
+                SELECT id, nombre, correo, salario, fecha_inicio_contrato, departamento_id
                 FROM empleado
                 ORDER BY id
             """
@@ -84,7 +100,7 @@ class EmpleadoDAO:
         try:
             m = cls._marcador()
             sql = f"""
-                SELECT id, nombre, correo, salario, fecha_inicio_contrato
+                SELECT id, nombre, correo, salario, fecha_inicio_contrato, departamento_id
                 FROM empleado
                 WHERE id = {m}
             """
@@ -104,7 +120,7 @@ class EmpleadoDAO:
         try:
             m = cls._marcador()
             sql = f"""
-                SELECT id, nombre, correo, salario, fecha_inicio_contrato
+                SELECT id, nombre, correo, salario, fecha_inicio_contrato, departamento_id
                 FROM empleado
                 WHERE LOWER(correo) = {m}
             """
@@ -155,6 +171,8 @@ class EmpleadoDAO:
         cursor = conexion.cursor()
         try:
             m = cls._marcador()
+            # Primero se quitan sus asignaciones a proyectos, luego el empleado.
+            cursor.execute(f"DELETE FROM empleado_proyecto WHERE empleado_id = {m}", (id_empleado,))
             sql = f"DELETE FROM empleado WHERE id = {m}"
             cursor.execute(sql, (id_empleado,))
             conexion.commit()

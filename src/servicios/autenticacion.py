@@ -1,9 +1,30 @@
+import os
+
 import bcrypt
 
 from dominio.empleado import Empleado
 from dominio.usuario import Usuario
 from persistencia.conexion import abrir_conexion, marcador_parametro
 from persistencia.empleado_dao import EmpleadoDAO
+
+
+MAX_ADMINISTRADORES = 2
+
+
+def correos_administradores() -> set[str]:
+    """Lee del .env (ADMIN_USUARIOS) los únicos correos que pueden ser administradores."""
+    texto = os.getenv("ADMIN_USUARIOS", "")
+    correos = {c.strip().lower() for c in texto.split(",") if c.strip()}
+    if len(correos) > MAX_ADMINISTRADORES:
+        raise ValueError(
+            f"ADMIN_USUARIOS en el .env tiene {len(correos)} correos; "
+            f"solo se permiten {MAX_ADMINISTRADORES} administradores."
+        )
+    return correos
+
+
+def es_administrador_autorizado(correo: str) -> bool:
+    return (correo or "").strip().lower() in correos_administradores()
 
 
 class ServicioAutenticacion:
@@ -52,6 +73,7 @@ class ServicioAutenticacion:
         rol: str = "empleado",
         empleado_id: int | None = None,
         nombre: str | None = None,
+        permitir_admin: bool = False,
     ) -> Usuario:
         correo_limpio = correo.strip().lower()
         rol_limpio = (rol or "empleado").strip().lower()
@@ -61,6 +83,13 @@ class ServicioAutenticacion:
 
         if not correo_limpio or "@" not in correo_limpio or "." not in correo_limpio.split("@")[-1]:
             raise ValueError("Ingresa un correo electrónico válido.")
+
+        # Seguridad: el registro normal SIEMPRE crea empleados.
+        # Solo crear_administrador() (script crear_admin.py) puede crear administradores.
+        if not permitir_admin:
+            rol_limpio = "empleado"
+            if es_administrador_autorizado(correo_limpio):
+                raise ValueError("Ese nombre de usuario está reservado. Elige otro.")
 
         password_hash = self._hashear_password(password)
         empleado = self._obtener_o_crear_empleado(correo_limpio, rol_limpio, empleado_id, nombre)
@@ -100,6 +129,34 @@ class ServicioAutenticacion:
             rol=rol_limpio,
             empleado_id=empleado.id,
         )
+
+    def crear_administrador(self, nombre: str, correo: str, password: str) -> Usuario:
+        correo_limpio = correo.strip().lower()
+        if not es_administrador_autorizado(correo_limpio):
+            raise ValueError(
+                "Ese correo no está en ADMIN_USUARIOS del archivo .env. "
+                f"Solo {MAX_ADMINISTRADORES} correos autorizados pueden ser administradores."
+            )
+        return self.registrar_por_correo(
+            correo=correo_limpio,
+            password=password,
+            rol="admin",
+            nombre=nombre,
+            permitir_admin=True,
+        )
+
+    @staticmethod
+    def _aplicar_rol_autorizado(usuario: Usuario) -> Usuario:
+        # Aunque la base de datos diga "admin", si el correo no está autorizado en el .env entra como empleado.
+        # Si el .env está mal configurado (más de 2 correos), por seguridad nadie entra como admin.
+        try:
+            autorizado = es_administrador_autorizado(usuario.nombre_usuario)
+        except ValueError as err:
+            print(f"Advertencia: {err} Se ingresará como empleado.")
+            autorizado = False
+        if usuario.rol == "admin" and not autorizado:
+            usuario.rol = "empleado"
+        return usuario
 
     # Alias por si alguna parte llama a registrar(...) o registrar_usuario(...)
     def registrar(
@@ -174,7 +231,7 @@ class ServicioAutenticacion:
         if not self._verificar_password(password, usuario.password_hash):
             return None
 
-        return usuario
+        return self._aplicar_rol_autorizado(usuario)
 
     def iniciar_sesion(self, correo_o_usuario: str, password: str) -> Usuario | None:
         identificador = correo_o_usuario.strip().lower()
@@ -210,7 +267,7 @@ class ServicioAutenticacion:
         if not self._verificar_password(password, usuario.password_hash):
             return None
 
-        return usuario
+        return self._aplicar_rol_autorizado(usuario)
 
     def cambiar_password(self, usuario_id: int, nueva_password: str) -> None:
         nuevo_hash = self._hashear_password(nueva_password)
