@@ -204,7 +204,8 @@ class ServicioAutenticacion:
             f"""
             SELECT u.id, u.nombre_usuario, u.password_hash, u.rol, u.empleado_id
             FROM usuario u
-            LEFT JOIN empleado e ON u.empleado_id = e.id
+            -- INNER JOIN: si el usuario no tiene una ficha de empleado, no se encuentra y no puede entrar.
+            JOIN empleado e ON u.empleado_id = e.id
             WHERE LOWER(u.nombre_usuario) = {p} OR LOWER(e.correo) = {p}
             LIMIT 1;
             """,
@@ -243,7 +244,8 @@ class ServicioAutenticacion:
             f"""
             SELECT u.id, u.nombre_usuario, u.password_hash, u.rol, u.empleado_id
             FROM usuario u
-            LEFT JOIN empleado e ON u.empleado_id = e.id
+            -- INNER JOIN: si el usuario no tiene una ficha de empleado, no se encuentra y no puede entrar.
+            JOIN empleado e ON u.empleado_id = e.id
             WHERE LOWER(u.nombre_usuario) = {p} OR LOWER(e.correo) = {p}
             LIMIT 1;
             """,

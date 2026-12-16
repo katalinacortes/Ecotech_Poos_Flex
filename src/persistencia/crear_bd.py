@@ -10,6 +10,44 @@ def _asegurar_columna_rol_sqlite(cursor) -> None:
         )
 
 
+# Columnas agregadas después de la primera versión de la base de datos.
+# Si la BD ya existía, CREATE TABLE IF NOT EXISTS no las crea, así que se agregan aquí.
+# Formato: (tabla, columna, definición SQLite, definición MySQL)
+_COLUMNAS_NUEVAS = [
+    ("proyecto", "estado", "TEXT NOT NULL DEFAULT 'activo'", "VARCHAR(10) NOT NULL DEFAULT 'activo'"),
+    ("proyecto", "fecha_cierre", "TEXT", "DATE NULL"),
+    ("registro_tiempo", "estado", "TEXT NOT NULL DEFAULT 'pendiente'", "VARCHAR(10) NOT NULL DEFAULT 'pendiente'"),
+    ("registro_tiempo", "motivo_rechazo", "TEXT", "VARCHAR(200) NULL"),
+    ("registro_tiempo", "revisado_por", "TEXT", "VARCHAR(150) NULL"),
+    ("registro_tiempo", "fecha_revision", "TEXT", "DATE NULL"),
+    ("registro_tiempo", "ultima_decision", "TEXT", "VARCHAR(10) NULL"),
+]
+
+
+def _columnas_de(cursor, motor: str, tabla: str) -> set[str]:
+    if motor == "sqlite":
+        cursor.execute(f"PRAGMA table_info({tabla});")
+        return {fila[1] for fila in cursor.fetchall()}
+    cursor.execute(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s",
+        (tabla,),
+    )
+    return {fila[0] for fila in cursor.fetchall()}
+
+
+def _asegurar_columnas_nuevas(cursor, motor: str) -> None:
+    for tabla, columna, def_sqlite, def_mysql in _COLUMNAS_NUEVAS:
+        if columna not in _columnas_de(cursor, motor, tabla):
+            definicion = def_sqlite if motor == "sqlite" else def_mysql
+            cursor.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion};")
+    # Registros revisados antes de existir ultima_decision: su decisión es su estado actual.
+    cursor.execute(
+        "UPDATE registro_tiempo SET ultima_decision = estado "
+        "WHERE ultima_decision IS NULL AND estado IN ('aprobado', 'rechazado');"
+    )
+
+
 def _insertar_empleado_inicial(cursor, motor: str) -> None:
     if motor == "sqlite":
         cursor.execute(
@@ -57,7 +95,10 @@ def crear_tablas() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nombre_proyecto TEXT NOT NULL,
                 descripcion TEXT,
-                fecha_de_inicio TEXT
+                fecha_de_inicio TEXT,
+                estado TEXT NOT NULL DEFAULT 'activo'
+                    CHECK (estado IN ('activo', 'cerrado')),
+                fecha_cierre TEXT
             );
             """,
             """
@@ -68,6 +109,12 @@ def crear_tablas() -> None:
                 descripcion_de_tareas TEXT NOT NULL,
                 empleado_id INTEGER,
                 proyecto_id INTEGER,
+                estado TEXT NOT NULL DEFAULT 'pendiente'
+                    CHECK (estado IN ('pendiente', 'aprobado', 'rechazado')),
+                motivo_rechazo TEXT,
+                revisado_por TEXT,
+                fecha_revision TEXT,
+                ultima_decision TEXT,
                 FOREIGN KEY (empleado_id) REFERENCES empleado(id),
                 FOREIGN KEY (proyecto_id) REFERENCES proyecto(id)
             );
@@ -119,7 +166,9 @@ def crear_tablas() -> None:
                 id INT PRIMARY KEY AUTO_INCREMENT,
                 nombre_proyecto VARCHAR(100) NOT NULL,
                 descripcion TEXT NULL,
-                fecha_de_inicio DATE NULL
+                fecha_de_inicio DATE NULL,
+                estado VARCHAR(10) NOT NULL DEFAULT 'activo',
+                fecha_cierre DATE NULL
             );
             """,
             """
@@ -130,6 +179,11 @@ def crear_tablas() -> None:
                 descripcion_de_tareas VARCHAR(200) NOT NULL,
                 empleado_id INT NULL,
                 proyecto_id INT NULL,
+                estado VARCHAR(10) NOT NULL DEFAULT 'pendiente',
+                motivo_rechazo VARCHAR(200) NULL,
+                revisado_por VARCHAR(150) NULL,
+                fecha_revision DATE NULL,
+                ultima_decision VARCHAR(10) NULL,
                 CONSTRAINT fk_registro_empleado
                     FOREIGN KEY (empleado_id) REFERENCES empleado(id),
                 CONSTRAINT fk_registro_proyecto
@@ -168,6 +222,7 @@ def crear_tablas() -> None:
 
     if motor == "sqlite":
         _asegurar_columna_rol_sqlite(cursor)
+    _asegurar_columnas_nuevas(cursor, motor)
 
     _insertar_empleado_inicial(cursor, motor)
 

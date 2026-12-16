@@ -3,14 +3,14 @@ import json
 import urllib.error
 import urllib.request
 
-from dominio.registro_tiempo import RegistroTiempo
 from persistencia.asignacion_dao import AsignacionProyectoDAO
 from persistencia.departamento_dao import DepartamentoDAO
 from persistencia.empleado_dao import EmpleadoDAO
-from persistencia.registro_tiempo_dao import RegistroTiempoDAO
+from persistencia.proyecto_dao import ProyectoDAO
 from persistencia.usuario_dao import UsuarioDAO
 from presentacion.entrada import leer_con_valor, leer_password
 from servicios.autenticacion import ServicioAutenticacion
+from servicios.gestion_tiempo import PermisoDenegado, ServicioGestionTiempo
 
 
 class MenuEmpleado:
@@ -18,6 +18,7 @@ class MenuEmpleado:
         self.empleado_id = empleado_id
         self.usuario = usuario
         self.servicio_autenticacion = servicio_autenticacion or ServicioAutenticacion()
+        self.servicio_tiempo = ServicioGestionTiempo()
 
     @staticmethod
     def _leer_texto(mensaje: str, permitir_vacio: bool = False) -> str:
@@ -72,7 +73,7 @@ class MenuEmpleado:
             elif opcion == "2":
                 self._editar_perfil()
             elif opcion == "3":
-                self._registrar_tiempo()
+                self._menu_registro_tiempo()
             elif opcion == "4":
                 self._consultar_api()
             elif opcion == "5":
@@ -176,39 +177,121 @@ class MenuEmpleado:
         except Exception as err:
             print(f"Error al cambiar la contraseña: {err}")
 
+    def _menu_registro_tiempo(self) -> None:
+        while True:
+            print("\n[REGISTRO DE TIEMPO]")
+            print("1. Registrar horas")
+            print("2. Ver mis registros (estado y motivo de rechazo)")
+            print("3. Corregir un registro rechazado y reenviarlo")
+            print("0. Volver")
+            op = input("Opción: ").strip()
+            if op == "1":
+                self._registrar_tiempo()
+            elif op == "2":
+                self._ver_mis_registros()
+            elif op == "3":
+                self._corregir_rechazado()
+            elif op == "0":
+                break
+            else:
+                print("Opción no válida.")
+
     def _registrar_tiempo(self) -> None:
         try:
-            # Solo se puede registrar tiempo en los proyectos asignados al empleado.
-            proyectos = AsignacionProyectoDAO.proyectos_de_empleado(self.empleado_id)
+            # Solo se muestran los proyectos asignados que siguen activos.
+            proyectos = [
+                p for p in AsignacionProyectoDAO.proyectos_de_empleado(self.empleado_id)
+                if not p.esta_cerrado
+            ]
             if not proyectos:
-                print("No tienes proyectos asignados. Pide a un administrador que te asigne uno.")
+                print("No tienes proyectos activos asignados. Pide a un administrador que te asigne uno.")
                 return
 
-            print("\n=== MIS PROYECTOS ===")
+            print("\n=== MIS PROYECTOS ACTIVOS ===")
             for p in proyectos:
                 print(f"  {p.id}. {p.nombre_proyecto}")
 
             id_proyecto = self._leer_entero("ID del proyecto: ")
             if id_proyecto not in {p.id for p in proyectos}:
-                print("Ese proyecto no está en tu lista de proyectos asignados.")
+                print("Ese proyecto no está en tu lista de proyectos activos asignados.")
                 return
             fecha_reg = self._leer_fecha_opcional("Fecha (YYYY-MM-DD, vacío = hoy): ") or date.today()
             horas = self._leer_flotante("Horas trabajadas: ")
             tareas = self._leer_texto("Descripción de tareas: ")
 
-            reg = RegistroTiempo(
-                fecha=fecha_reg,
-                horas_trabajadas=horas,
-                descripcion_de_tareas=tareas,
-                empleado_id=self.empleado_id,
-                proyecto_id=id_proyecto,
+            # El servicio vuelve a comprobar permisos y estado del proyecto justo antes de guardar.
+            reg = self.servicio_tiempo.registrar_tiempo(
+                self._obtener_usuario(), id_proyecto, fecha_reg, horas, tareas
             )
-            RegistroTiempoDAO.insertar(reg)
-            print(f"Registro de tiempo guardado (ID {reg.id}).")
+            print(f"Registro de tiempo guardado (ID {reg.id}). Queda pendiente de aprobación.")
+        except PermisoDenegado as err:
+            print(f"Permiso denegado: {err}")
         except ValueError as err:
             print(f"Error de validación: {err}")
         except Exception as err:
             print(f"Error al guardar registro: {err}")
+
+    def _corregir_rechazado(self) -> None:
+        try:
+            usuario = self._obtener_usuario()
+            rechazados = self.servicio_tiempo.mis_rechazados_corregibles(usuario)
+            if not rechazados:
+                print("No tienes registros rechazados que puedas corregir.")
+                return
+            nombres = {p.id: p.nombre_proyecto for p in ProyectoDAO.listar()}
+            print("\n=== MIS REGISTROS RECHAZADOS ===")
+            for r in rechazados:
+                print(
+                    f"  ID {r.id} | [{nombres.get(r.proyecto_id, '?')}] {r.fecha.isoformat()} | "
+                    f"{r.horas_trabajadas} h | {r.descripcion_de_tareas}"
+                )
+                print(f"      Motivo del rechazo: {r.motivo_rechazo}")
+
+            id_reg = self._leer_entero("ID del registro a corregir (0 = volver): ")
+            if id_reg == 0:
+                return
+            registro = next((r for r in rechazados if r.id == id_reg), None)
+            if registro is None:
+                print("Ese ID no está en tu lista de registros rechazados.")
+                return
+
+            print("Corrige los datos (se muestran los valores actuales):")
+            fecha_txt = leer_con_valor("Fecha (YYYY-MM-DD): ", registro.fecha.isoformat())
+            horas_txt = leer_con_valor("Horas trabajadas: ", str(registro.horas_trabajadas))
+            tareas = leer_con_valor("Descripción de tareas: ", registro.descripcion_de_tareas)
+            try:
+                fecha = date.fromisoformat(fecha_txt.strip())
+            except ValueError:
+                print("Fecha no válida. Usa el formato YYYY-MM-DD.")
+                return
+            try:
+                horas = float(horas_txt.strip().replace(",", "."))
+            except ValueError:
+                print("Las horas deben ser un número.")
+                return
+
+            self.servicio_tiempo.corregir_rechazado(usuario, id_reg, fecha, horas, tareas)
+            print(f"Registro {id_reg} corregido y reenviado. Queda pendiente de aprobación.")
+        except PermisoDenegado as err:
+            print(f"Permiso denegado: {err}")
+        except ValueError as err:
+            print(f"Error de validación: {err}")
+        except Exception as err:
+            print(f"Error al corregir registro: {err}")
+
+    def _ver_mis_registros(self) -> None:
+        try:
+            registros = self.servicio_tiempo.mis_registros(self._obtener_usuario())
+        except PermisoDenegado as err:
+            print(f"Permiso denegado: {err}")
+            return
+        if not registros:
+            print("Aún no tienes registros de tiempo.")
+            return
+        nombres = {p.id: p.nombre_proyecto for p in ProyectoDAO.listar()}
+        print("\n=== MIS REGISTROS DE TIEMPO ===")
+        for r in registros:
+            print(f"[{nombres.get(r.proyecto_id, 'Proyecto eliminado')}] {r.mostrar_resumen()}")
 
     def _consultar_api(self) -> None:
         url = "https://mindicador.cl/api"

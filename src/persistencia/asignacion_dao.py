@@ -66,7 +66,7 @@ class AsignacionProyectoDAO:
         try:
             cursor.execute(
                 f"""
-                SELECT p.id, p.nombre_proyecto, p.descripcion, p.fecha_de_inicio
+                SELECT p.id, p.nombre_proyecto, p.descripcion, p.fecha_de_inicio, p.estado, p.fecha_cierre
                 FROM proyecto p
                 JOIN empleado_proyecto ep ON ep.proyecto_id = p.id
                 WHERE ep.empleado_id = {m}

@@ -20,12 +20,15 @@ class ProyectoDAO:
 
     @classmethod
     def _fila_a_proyecto(cls, fila: tuple) -> Proyecto:
-        id_proyecto, nombre_proyecto, descripcion, fecha_inicio = fila
+        # Columnas: id, nombre, descripcion, fecha_inicio, estado, fecha_cierre
+        id_proyecto, nombre_proyecto, descripcion, fecha_inicio, estado, fecha_cierre = fila
         return Proyecto(
             nombre_proyecto=nombre_proyecto,
             descripcion=descripcion or "",
             fecha_de_inicio=cls._convertir_fecha(fecha_inicio),
             id=id_proyecto,
+            estado=estado or Proyecto.ESTADO_ACTIVO,
+            fecha_cierre=cls._convertir_fecha(fecha_cierre),
         )
 
     @classmethod
@@ -64,7 +67,7 @@ class ProyectoDAO:
         cursor = conexion.cursor()
         try:
             sql = """
-                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio
+                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio, estado, fecha_cierre
                 FROM proyecto
                 ORDER BY id
             """
@@ -82,7 +85,7 @@ class ProyectoDAO:
         try:
             m = cls._marcador()
             sql = f"""
-                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio
+                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio, estado, fecha_cierre
                 FROM proyecto
                 WHERE id = {m}
             """
@@ -136,6 +139,41 @@ class ProyectoDAO:
             cursor.execute(f"DELETE FROM empleado_proyecto WHERE proyecto_id = {m}", (id_proyecto,))
             sql = f"DELETE FROM proyecto WHERE id = {m}"
             cursor.execute(sql, (id_proyecto,))
+            conexion.commit()
+            return cursor.rowcount
+        finally:
+            cursor.close()
+            conexion.close()
+
+    @classmethod
+    def cerrar(cls, id_proyecto: int, fecha_cierre: date) -> int:
+        """Marca el proyecto como cerrado. Solo afecta a proyectos activos y sin registros pendientes.
+
+        Devuelve 1 si se cerró, 0 si no existía, ya estaba cerrado o tiene pendientes.
+        """
+        conexion = abrir_conexion()
+        cursor = conexion.cursor()
+        try:
+            m = cls._marcador()
+            sql = f"""
+                UPDATE proyecto
+                SET estado = {m}, fecha_cierre = {m}
+                WHERE id = {m} AND estado = {m}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM registro_tiempo
+                      WHERE proyecto_id = {m} AND estado = 'pendiente'
+                  )
+            """
+            cursor.execute(
+                sql,
+                (
+                    Proyecto.ESTADO_CERRADO,
+                    fecha_cierre.isoformat(),
+                    id_proyecto,
+                    Proyecto.ESTADO_ACTIVO,
+                    id_proyecto,
+                ),
+            )
             conexion.commit()
             return cursor.rowcount
         finally:
