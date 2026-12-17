@@ -7,6 +7,8 @@ if TYPE_CHECKING:
 
 class Empleado:
     MIN_SALARIO = 0.0
+    MAX_NOMBRE = 50
+    MAX_CONSECUTIVOS_NOMBRE = 2
 
     def __init__(
         self,
@@ -29,15 +31,46 @@ class Empleado:
         if departamento is not None:
             self.departamento = departamento
 
+    @classmethod
+    def validar_nombre(cls, valor: str) -> str:
+        if not isinstance(valor, str):
+            raise ValueError("El nombre del empleado debe ser texto.")
+        nombre_limpio = " ".join(valor.strip().split())
+        if not nombre_limpio:
+            raise ValueError("El nombre del empleado no puede estar vacío.")
+        if len(nombre_limpio) > cls.MAX_NOMBRE:
+            raise ValueError(
+                f"El nombre del empleado no puede superar los {cls.MAX_NOMBRE} caracteres."
+            )
+
+        consecutivos = 1
+        anterior = ""
+        for ch in nombre_limpio.lower():
+            if ch == anterior and ch != " ":
+                consecutivos += 1
+                if consecutivos > cls.MAX_CONSECUTIVOS_NOMBRE:
+                    raise ValueError(
+                        "El nombre del empleado no puede tener tantas letras repetidas consecutivamente."
+                    )
+            else:
+                consecutivos = 1
+                anterior = ch
+
+        sin_espacios = nombre_limpio.lower().replace(" ", "")
+        if len(set(sin_espacios)) < 2:
+            raise ValueError(
+                "El nombre del empleado no puede repetir el mismo carácter todo el tiempo."
+            )
+
+        return nombre_limpio
+
     @property
     def nombre(self) -> str:
         return self._nombre
 
     @nombre.setter
     def nombre(self, valor: str) -> None:
-        if not isinstance(valor, str) or not valor.strip():
-            raise ValueError("El nombre del empleado no puede estar vacío.")
-        self._nombre = valor.strip()
+        self._nombre = self.validar_nombre(valor)
 
     @property
     def correo(self) -> str:

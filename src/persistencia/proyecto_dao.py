@@ -20,12 +20,14 @@ class ProyectoDAO:
 
     @classmethod
     def _fila_a_proyecto(cls, fila: tuple) -> Proyecto:
-        id_proyecto, nombre_proyecto, descripcion, fecha_inicio = fila
+        id_proyecto, nombre_proyecto, descripcion, fecha_inicio, estado_proyecto, fecha_cierre = fila
         return Proyecto(
             nombre_proyecto=nombre_proyecto,
             descripcion=descripcion or "",
             fecha_de_inicio=cls._convertir_fecha(fecha_inicio),
             id=id_proyecto,
+            estado_proyecto=estado_proyecto or Proyecto.ESTADO_ACTIVO,
+            fecha_cierre=cls._convertir_fecha(fecha_cierre),
         )
 
     @classmethod
@@ -35,12 +37,19 @@ class ProyectoDAO:
         try:
             m = cls._marcador()
             sql = f"""
-                INSERT INTO proyecto (nombre_proyecto, descripcion, fecha_de_inicio)
-                VALUES ({m}, {m}, {m})
+                INSERT INTO proyecto (
+                    nombre_proyecto, descripcion, fecha_de_inicio, estado_proyecto, fecha_cierre
+                )
+                VALUES ({m}, {m}, {m}, {m}, {m})
             """
             fecha_bd = (
                 proyecto.fecha_de_inicio.isoformat()
                 if proyecto.fecha_de_inicio is not None
+                else None
+            )
+            fecha_cierre_bd = (
+                proyecto.fecha_cierre.isoformat()
+                if proyecto.fecha_cierre is not None
                 else None
             )
             cursor.execute(
@@ -49,6 +58,8 @@ class ProyectoDAO:
                     proyecto.nombre_proyecto,
                     proyecto.descripcion,
                     fecha_bd,
+                    proyecto.estado_proyecto,
+                    fecha_cierre_bd,
                 ),
             )
             proyecto.id = cursor.lastrowid
@@ -64,7 +75,7 @@ class ProyectoDAO:
         cursor = conexion.cursor()
         try:
             sql = """
-                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio
+                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio, estado_proyecto, fecha_cierre
                 FROM proyecto
                 ORDER BY id
             """
@@ -82,7 +93,7 @@ class ProyectoDAO:
         try:
             m = cls._marcador()
             sql = f"""
-                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio
+                SELECT id, nombre_proyecto, descripcion, fecha_de_inicio, estado_proyecto, fecha_cierre
                 FROM proyecto
                 WHERE id = {m}
             """
@@ -103,12 +114,18 @@ class ProyectoDAO:
             m = cls._marcador()
             sql = f"""
                 UPDATE proyecto
-                SET nombre_proyecto = {m}, descripcion = {m}, fecha_de_inicio = {m}
+                SET nombre_proyecto = {m}, descripcion = {m}, fecha_de_inicio = {m},
+                    estado_proyecto = {m}, fecha_cierre = {m}
                 WHERE id = {m}
             """
             fecha_bd = (
                 proyecto.fecha_de_inicio.isoformat()
                 if proyecto.fecha_de_inicio is not None
+                else None
+            )
+            fecha_cierre_bd = (
+                proyecto.fecha_cierre.isoformat()
+                if proyecto.fecha_cierre is not None
                 else None
             )
             cursor.execute(
@@ -117,6 +134,8 @@ class ProyectoDAO:
                     proyecto.nombre_proyecto,
                     proyecto.descripcion,
                     fecha_bd,
+                    proyecto.estado_proyecto,
+                    fecha_cierre_bd,
                     proyecto.id,
                 ),
             )

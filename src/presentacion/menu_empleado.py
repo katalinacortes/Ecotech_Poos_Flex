@@ -63,6 +63,7 @@ class MenuEmpleado:
             print("3. Registro de tiempo")
             print("4. Indicadores Económicos (API)")
             print("5. Cambiar contraseña")
+            print("6. Mis registros / corregir rechazados")
             print("0. Salir")
             opcion = input("Selecciona una opción: ").strip()
 
@@ -76,6 +77,8 @@ class MenuEmpleado:
                 self._consultar_api()
             elif opcion == "5":
                 self._cambiar_password()
+            elif opcion == "6":
+                self._mis_registros_y_corregir()
             elif opcion == "0":
                 print("Cerrando sesión...")
                 break
@@ -176,6 +179,9 @@ class MenuEmpleado:
             if proyecto is None:
                 print("El proyecto indicado no existe.")
                 return
+            if proyecto.esta_cerrado():
+                print("El proyecto está cerrado; no se pueden registrar nuevas horas.")
+                return
             fecha_reg = self._leer_fecha_opcional("Fecha (YYYY-MM-DD, vacío = hoy): ") or date.today()
             horas = self._leer_flotante("Horas trabajadas: ")
             tareas = self._leer_texto("Descripción de tareas: ")
@@ -206,3 +212,53 @@ class MenuEmpleado:
             print(f"UF: {uf} | Dólar observado: {dolar}")
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
             print(f"No se pudo consultar la API externa: {err}")
+
+    def _mis_registros_y_corregir(self) -> None:
+        try:
+            todos = RegistroTiempoDAO.listar()
+            mios = [r for r in todos if r.empleado_id == self.empleado_id]
+            if not mios:
+                print("No tienes registros de tiempo.")
+                return
+
+            print("\n=== MIS REGISTROS DE TIEMPO ===")
+            for r in mios:
+                extra = f" | Motivo: {r.motivo_rechazo}" if r.esta_rechazado() and r.motivo_rechazo else ""
+                print(
+                    f"ID: {r.id} | Proyecto: {r.proyecto_id} | Fecha: {r.fecha.isoformat()} | "
+                    f"Horas: {r.horas_trabajadas} | Estado: {r.estado_revision}{extra}"
+                )
+
+            id_reg = self._leer_entero("ID de registro rechazado a corregir (0 para volver): ")
+            if id_reg == 0:
+                return
+
+            reg = RegistroTiempoDAO.buscar_por_id(id_reg)
+            if reg is None or reg.empleado_id != self.empleado_id:
+                print("Registro no encontrado.")
+                return
+
+            proyecto = ProyectoDAO.buscar_por_id(reg.proyecto_id)
+            if proyecto is not None and proyecto.esta_cerrado():
+                print("El proyecto está cerrado; no se permiten correcciones.")
+                return
+
+            if not reg.esta_rechazado():
+                print(f"El registro está en estado '{reg.estado_revision}' y no puede corregirse.")
+                return
+
+            nuevas_horas = self._leer_flotante("Nuevas horas trabajadas: ")
+            nueva_fecha = self._leer_fecha_opcional("Nueva fecha (YYYY-MM-DD, vacío = mantener): ")
+            nuevas_tareas = self._leer_texto("Nueva descripción de tareas: ")
+
+            reg.corregir_y_reenviar(
+                horas_trabajadas=nuevas_horas,
+                fecha=nueva_fecha,
+                descripcion_de_tareas=nuevas_tareas,
+            )
+            RegistroTiempoDAO.actualizar(reg)
+            print("Registro corregido y reenviado a estado pendiente.")
+        except ValueError as err:
+            print(f"Error de validación: {err}")
+        except Exception as err:
+            print(f"Error al corregir registro: {err}")

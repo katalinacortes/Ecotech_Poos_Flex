@@ -70,3 +70,22 @@ class ReporteExcel(Reporte):
 
     def generar(self) -> str:
         return f"[EXPORTACIÓN EXCEL]\n{self._formatear_encabezado()}\n{self._formatear_cuerpo()}"
+
+
+def calcular_resumen_horas_aprobadas(registros: list) -> dict:
+    por_empleado: dict[int | None, float] = {}
+    total_horas = 0.0
+
+    for registro in registros:
+        estado = getattr(registro, "estado_revision", None)
+        if estado != "aprobado":
+            continue
+        horas = float(getattr(registro, "horas_trabajadas", 0.0))
+        empleado_id = getattr(registro, "empleado_id", None)
+        por_empleado[empleado_id] = por_empleado.get(empleado_id, 0.0) + horas
+        total_horas += horas
+
+    return {
+        "por_empleado": por_empleado,
+        "total_horas": total_horas,
+    }

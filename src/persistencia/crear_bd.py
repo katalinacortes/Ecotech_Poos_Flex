@@ -10,6 +10,74 @@ def _asegurar_columna_rol_sqlite(cursor) -> None:
         )
 
 
+def _asegurar_columnas_proyecto_y_registro_sqlite(cursor) -> None:
+    cursor.execute("PRAGMA table_info(proyecto);")
+    cols_proyecto = [fila[1] for fila in cursor.fetchall()]
+    if cols_proyecto:
+        if "estado_proyecto" not in cols_proyecto:
+            cursor.execute(
+                "ALTER TABLE proyecto ADD COLUMN estado_proyecto TEXT NOT NULL DEFAULT 'activo';"
+            )
+        if "fecha_cierre" not in cols_proyecto:
+            cursor.execute(
+                "ALTER TABLE proyecto ADD COLUMN fecha_cierre TEXT;"
+            )
+
+    cursor.execute("PRAGMA table_info(registro_tiempo);")
+    cols_registro = [fila[1] for fila in cursor.fetchall()]
+    if cols_registro:
+        if "estado_revision" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN estado_revision TEXT NOT NULL DEFAULT 'pendiente';"
+            )
+        if "motivo_rechazo" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN motivo_rechazo TEXT;"
+            )
+        if "revisado_por_id" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN revisado_por_id INTEGER;"
+            )
+        if "fecha_revision" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN fecha_revision TEXT;"
+            )
+
+
+def _asegurar_columnas_proyecto_y_registro_mysql(cursor) -> None:
+    cursor.execute("SHOW COLUMNS FROM proyecto;")
+    cols_proyecto = [fila[0] for fila in cursor.fetchall()]
+    if cols_proyecto:
+        if "estado_proyecto" not in cols_proyecto:
+            cursor.execute(
+                "ALTER TABLE proyecto ADD COLUMN estado_proyecto VARCHAR(20) NOT NULL DEFAULT 'activo';"
+            )
+        if "fecha_cierre" not in cols_proyecto:
+            cursor.execute(
+                "ALTER TABLE proyecto ADD COLUMN fecha_cierre DATE NULL;"
+            )
+
+    cursor.execute("SHOW COLUMNS FROM registro_tiempo;")
+    cols_registro = [fila[0] for fila in cursor.fetchall()]
+    if cols_registro:
+        if "estado_revision" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN estado_revision VARCHAR(20) NOT NULL DEFAULT 'pendiente';"
+            )
+        if "motivo_rechazo" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN motivo_rechazo TEXT NULL;"
+            )
+        if "revisado_por_id" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN revisado_por_id INT NULL;"
+            )
+        if "fecha_revision" not in cols_registro:
+            cursor.execute(
+                "ALTER TABLE registro_tiempo ADD COLUMN fecha_revision DATETIME NULL;"
+            )
+
+
 def _insertar_empleado_inicial(cursor, motor: str) -> None:
     if motor == "sqlite":
         cursor.execute(
@@ -57,7 +125,9 @@ def crear_tablas() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nombre_proyecto TEXT NOT NULL,
                 descripcion TEXT,
-                fecha_de_inicio TEXT
+                fecha_de_inicio TEXT,
+                estado_proyecto TEXT NOT NULL DEFAULT 'activo',
+                fecha_cierre TEXT
             );
             """,
             """
@@ -68,8 +138,13 @@ def crear_tablas() -> None:
                 descripcion_de_tareas TEXT NOT NULL,
                 empleado_id INTEGER,
                 proyecto_id INTEGER,
+                estado_revision TEXT NOT NULL DEFAULT 'pendiente',
+                motivo_rechazo TEXT,
+                revisado_por_id INTEGER,
+                fecha_revision TEXT,
                 FOREIGN KEY (empleado_id) REFERENCES empleado(id),
-                FOREIGN KEY (proyecto_id) REFERENCES proyecto(id)
+                FOREIGN KEY (proyecto_id) REFERENCES proyecto(id),
+                FOREIGN KEY (revisado_por_id) REFERENCES empleado(id)
             );
             """,
             """
@@ -108,7 +183,9 @@ def crear_tablas() -> None:
                 id INT PRIMARY KEY AUTO_INCREMENT,
                 nombre_proyecto VARCHAR(100) NOT NULL,
                 descripcion TEXT NULL,
-                fecha_de_inicio DATE NULL
+                fecha_de_inicio DATE NULL,
+                estado_proyecto VARCHAR(20) NOT NULL DEFAULT 'activo',
+                fecha_cierre DATE NULL
             );
             """,
             """
@@ -119,10 +196,16 @@ def crear_tablas() -> None:
                 descripcion_de_tareas VARCHAR(200) NOT NULL,
                 empleado_id INT NULL,
                 proyecto_id INT NULL,
+                estado_revision VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+                motivo_rechazo TEXT NULL,
+                revisado_por_id INT NULL,
+                fecha_revision DATETIME NULL,
                 CONSTRAINT fk_registro_empleado
                     FOREIGN KEY (empleado_id) REFERENCES empleado(id),
                 CONSTRAINT fk_registro_proyecto
-                    FOREIGN KEY (proyecto_id) REFERENCES proyecto(id)
+                    FOREIGN KEY (proyecto_id) REFERENCES proyecto(id),
+                CONSTRAINT fk_registro_revisor
+                    FOREIGN KEY (revisado_por_id) REFERENCES empleado(id)
             );
             """,
             """
@@ -146,6 +229,9 @@ def crear_tablas() -> None:
 
     if motor == "sqlite":
         _asegurar_columna_rol_sqlite(cursor)
+        _asegurar_columnas_proyecto_y_registro_sqlite(cursor)
+    elif motor == "mysql":
+        _asegurar_columnas_proyecto_y_registro_mysql(cursor)
 
     _insertar_empleado_inicial(cursor, motor)
 

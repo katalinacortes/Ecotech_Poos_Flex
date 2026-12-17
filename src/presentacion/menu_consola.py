@@ -16,6 +16,7 @@ from servicios.autenticacion import ServicioAutenticacion
 class MenuConsola:
     def __init__(self) -> None:
         self.servicio_autenticacion = ServicioAutenticacion()
+        self.usuario_empleado_id: int | None = None
 
     @staticmethod
     def _leer_texto(mensaje: str, permitir_vacio: bool = False) -> str:
@@ -54,9 +55,44 @@ class MenuConsola:
             except ValueError:
                 print("Usa el formato YYYY-MM-DD o deja vacío.")
 
+    @staticmethod
+    def _validar_nombre_registro(nombre: str) -> str:
+        nombre_limpio = " ".join(nombre.strip().split())
+        if not nombre_limpio:
+            raise ValueError("El nombre no puede quedar vacío.")
+        if len(nombre_limpio) > 50:
+            raise ValueError("El nombre no puede superar los 50 caracteres.")
+
+        max_consecutivos = 2
+        consecutivos = 1
+        anterior = ""
+        for ch in nombre_limpio.lower():
+            if ch == anterior and ch != " ":
+                consecutivos += 1
+                if consecutivos > max_consecutivos:
+                    raise ValueError(
+                        "El nombre no puede tener tantas letras repetidas consecutivamente."
+                    )
+            else:
+                consecutivos = 1
+                anterior = ch
+
+        sin_espacios = nombre_limpio.lower().replace(" ", "")
+        if len(set(sin_espacios)) < 2:
+            raise ValueError("El nombre no puede repetir el mismo carácter todo el tiempo.")
+
+        return nombre_limpio
+
     def _registrar_usuario(self) -> None:
         print("\n=== REGISTRO DE USUARIO ===")
-        nombre = self._leer_texto("Nombre: ")
+        while True:
+            nombre_ingresado = self._leer_texto("Nombre: ")
+            try:
+                nombre = self._validar_nombre_registro(nombre_ingresado)
+                break
+            except ValueError as err:
+                print(f"Nombre no válido: {err}")
+
         correo = self._leer_texto("Nombre de usuario: ").lower()
         if "@" not in correo or "." not in correo.split("@")[-1]:
             print("El nombre de usuario debe ser un correo electrónico válido.")
@@ -79,6 +115,23 @@ class MenuConsola:
                 rol = "admin"
                 break
             print("Ingresa 1 para Empleado o 2 para Administrador.")
+
+        if rol == "admin":
+            llave_valida = "ecotech_admin"
+            intentos_restantes = 3
+            autorizado = False
+
+            while intentos_restantes > 0:
+                llave = leer_password("Ingrese llave de administrador: ").strip()
+                if llave == llave_valida:
+                    autorizado = True
+                    break
+                intentos_restantes -= 1
+                print("Llave incorrecta.")
+
+            if not autorizado:
+                print("Se agotaron los intentos")
+                return
 
         try:
             self.servicio_autenticacion.registrar_por_correo(
@@ -129,6 +182,7 @@ class MenuConsola:
         if not usuario:
             return
 
+        self.usuario_empleado_id = getattr(usuario, "empleado_id", None)
         rol = getattr(usuario, "rol", "empleado").lower()
         if rol == "admin":
             self._menu_admin()
@@ -143,9 +197,11 @@ class MenuConsola:
     def _menu_admin(self) -> None:
         while True:
             print("\n--- MENÚ ADMINISTRADOR ---")
-            print("1. CRUD Empleados")
-            print("2. CRUD Departamentos")
-            print("3. CRUD Proyectos")
+            print("1. Menu de Empleados")
+            print("2. Menu de Departamentos")
+            print("3. Menu de Proyectos")
+            print("4. Revisar registros de tiempo")
+            print("5. Cerrar proyecto")
             print("0. Salir")
             opcion = input("Selecciona una opción: ").strip()
 
@@ -155,6 +211,10 @@ class MenuConsola:
                 self._crud_departamentos()
             elif opcion == "3":
                 self._crud_proyectos()
+            elif opcion == "4":
+                self._revisar_registros_tiempo()
+            elif opcion == "5":
+                self._cerrar_proyecto()
             elif opcion == "0":
                 print("Cerrando sesión...")
                 break
@@ -314,6 +374,9 @@ class MenuConsola:
                     if p is None:
                         print("Proyecto no encontrado.")
                         continue
+                    if p.esta_cerrado():
+                        print("El proyecto está cerrado (solo lectura); no se puede modificar.")
+                        continue
                     p.nombre_proyecto = self._leer_texto("Nuevo nombre: ")
                     p.descripcion = self._leer_texto("Nueva descripción: ", permitir_vacio=True)
                     p.fecha_de_inicio = self._leer_fecha_opcional("Nueva fecha inicio (YYYY-MM-DD, opcional): ")
@@ -331,3 +394,86 @@ class MenuConsola:
                 print(f"Error de validación: {err}")
             except Exception as err:
                 print(f"Error en base de datos: {err}")
+
+    def _revisar_registros_tiempo(self) -> None:
+        try:
+            id_p = self._leer_entero("ID del proyecto a revisar: ")
+            proyecto = ProyectoDAO.buscar_por_id(id_p)
+            if proyecto is None:
+                print("Proyecto no encontrado.")
+                return
+            if proyecto.esta_cerrado():
+                print("El proyecto está cerrado; no se permiten revisiones.")
+                return
+
+            pendientes = RegistroTiempoDAO.listar_pendientes_por_proyecto(id_p)
+            if not pendientes:
+                print("No hay registros pendientes en este proyecto.")
+                return
+
+            for r in pendientes:
+                print(
+                    f"ID: {r.id} | Empleado ID: {r.empleado_id} | Fecha: {r.fecha.isoformat()} | "
+                    f"Horas: {r.horas_trabajadas} | Tareas: {r.descripcion_de_tareas}"
+                )
+
+            id_reg = self._leer_entero("ID del registro a revisar (0 para cancelar): ")
+            if id_reg == 0:
+                return
+
+            registro = RegistroTiempoDAO.buscar_por_id(id_reg)
+            if registro is None or registro.proyecto_id != id_p:
+                print("Registro no encontrado en este proyecto.")
+                return
+
+            print("1. Aprobar")
+            print("2. Rechazar (requiere motivo)")
+            accion = input("Opción: ").strip()
+
+            admin_id = self.usuario_empleado_id
+            if accion == "1":
+                registro.aprobar(revisado_por_id=admin_id)
+                RegistroTiempoDAO.actualizar(registro)
+                print("Registro aprobado.")
+            elif accion == "2":
+                motivo = self._leer_texto("Motivo de rechazo: ")
+                registro.rechazar(motivo=motivo, revisado_por_id=admin_id)
+                RegistroTiempoDAO.actualizar(registro)
+                print("Registro rechazado.")
+            else:
+                print("Opción no válida.")
+        except ValueError as err:
+            print(f"Error de validación: {err}")
+        except Exception as err:
+            print(f"Error al revisar registro: {err}")
+
+    def _cerrar_proyecto(self) -> None:
+        try:
+            id_p = self._leer_entero("ID del proyecto a cerrar: ")
+            proyecto = ProyectoDAO.buscar_por_id(id_p)
+            if proyecto is None:
+                print("Proyecto no encontrado.")
+                return
+            if proyecto.esta_cerrado():
+                print("El proyecto ya está cerrado.")
+                return
+
+            registros = RegistroTiempoDAO.listar_por_proyecto(id_p)
+            hay_pendientes = any(r.esta_pendiente() for r in registros)
+            if hay_pendientes:
+                print("Cierre rechazado: existen registros en estado pendiente. El proyecto sigue activo.")
+                return
+
+            from dominio.reporte import calcular_resumen_horas_aprobadas
+
+            resumen = calcular_resumen_horas_aprobadas(registros)
+            proyecto.cerrar()
+            ProyectoDAO.actualizar(proyecto)
+
+            print("Proyecto cerrado correctamente (solo lectura).")
+            print("Resumen de horas aprobadas por empleado:", resumen["por_empleado"])
+            print("Total general de horas aprobadas:", resumen["total_horas"])
+        except ValueError as err:
+            print(f"Error de validación: {err}")
+        except Exception as err:
+            print(f"Error al cerrar proyecto: {err}")
