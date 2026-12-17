@@ -157,6 +157,16 @@ def crear_tablas() -> None:
                 FOREIGN KEY (empleado_id) REFERENCES empleado(id)
             );
             """,
+            """
+            CREATE TABLE IF NOT EXISTS asignacion_proyecto (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                proyecto_id INTEGER NOT NULL,
+                empleado_id INTEGER NOT NULL,
+                UNIQUE(proyecto_id, empleado_id),
+                FOREIGN KEY (proyecto_id) REFERENCES proyecto(id),
+                FOREIGN KEY (empleado_id) REFERENCES empleado(id)
+            );
+            """,
         ]
     elif motor == "mysql":
         sentencias = [
@@ -217,6 +227,16 @@ def crear_tablas() -> None:
                 empleado_id INT NOT NULL UNIQUE,
                 CONSTRAINT fk_usuario_empleado
                     FOREIGN KEY (empleado_id) REFERENCES empleado(id)
+            );
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS asignacion_proyecto (
+                id INT PRIMARY KEY AUTO_INCREMENT,
+                proyecto_id INT NOT NULL,
+                empleado_id INT NOT NULL,
+                CONSTRAINT uq_asignacion_proyecto_empleado UNIQUE (proyecto_id, empleado_id),
+                CONSTRAINT fk_asignacion_proyecto FOREIGN KEY (proyecto_id) REFERENCES proyecto(id),
+                CONSTRAINT fk_asignacion_empleado FOREIGN KEY (empleado_id) REFERENCES empleado(id)
             );
             """,
         ]

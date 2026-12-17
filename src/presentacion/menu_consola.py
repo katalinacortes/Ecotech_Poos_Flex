@@ -4,6 +4,7 @@ from dominio.departamento import Departamento
 from dominio.empleado import Empleado
 from dominio.proyecto import Proyecto
 from dominio.registro_tiempo import RegistroTiempo
+from persistencia.asignacion_proyecto_dao import AsignacionProyectoDAO
 from persistencia.departamento_dao import DepartamentoDAO
 from persistencia.empleado_dao import EmpleadoDAO
 from persistencia.proyecto_dao import ProyectoDAO
@@ -343,6 +344,8 @@ class MenuConsola:
             print("3. Buscar proyecto por ID")
             print("4. Actualizar proyecto")
             print("5. Eliminar proyecto")
+            print("6. Asignar proyecto")
+            print("7. Proyectos asignados")
             print("0. Volver")
             op = input("Opción: ").strip()
 
@@ -386,6 +389,10 @@ class MenuConsola:
                     id_p = self._leer_entero("ID proyecto a eliminar: ")
                     eliminados = ProyectoDAO.eliminar(id_p)
                     print("Proyecto eliminado." if eliminados else "No existía ese ID.")
+                elif op == "6":
+                    self._asignar_proyecto()
+                elif op == "7":
+                    self._ver_proyectos_asignados()
                 elif op == "0":
                     break
                 else:
@@ -394,6 +401,86 @@ class MenuConsola:
                 print(f"Error de validación: {err}")
             except Exception as err:
                 print(f"Error en base de datos: {err}")
+
+    def _asignar_proyecto(self) -> None:
+        proyectos = ProyectoDAO.listar()
+        if not proyectos:
+            print("No hay proyectos registrados.")
+            return
+
+        empleados = EmpleadoDAO.listar()
+        if not empleados:
+            print("No hay empleados registrados.")
+            return
+
+        print("\n--- Proyectos disponibles ---")
+        for p in proyectos:
+            print(f"ID: {p.id} | {p.nombre_proyecto}")
+
+        id_p = self._leer_entero("ID del proyecto a asignar: ")
+        proyecto = ProyectoDAO.buscar_por_id(id_p)
+        if proyecto is None:
+            print("Proyecto no encontrado.")
+            return
+        if proyecto.esta_cerrado():
+            print("El proyecto está cerrado; no se pueden asignar empleados.")
+            return
+
+        print("\n--- Empleados disponibles ---")
+        for e in empleados:
+            print(f"ID: {e.id} | {e.nombre} ({e.correo})")
+
+        ids_texto = self._leer_texto(
+            "ID(s) de empleado(s) separados por coma (ej. 1 o 1, 2, 3): "
+        )
+        partes = [x.strip() for x in ids_texto.split(",") if x.strip()]
+        if not partes:
+            print("Debes ingresar al menos un ID de empleado.")
+            return
+
+        ids_empleados: list[int] = []
+        for parte in partes:
+            try:
+                emp_id = int(parte)
+            except ValueError:
+                print(f"'{parte}' no es un ID válido.")
+                return
+            if emp_id not in ids_empleados:
+                ids_empleados.append(emp_id)
+
+        for emp_id in ids_empleados:
+            emp = EmpleadoDAO.buscar_por_id(emp_id)
+            if emp is None:
+                print(f"No existe un empleado con ID {emp_id}. No se realizaron asignaciones.")
+                return
+
+        asignados = 0
+        ya_asignados = 0
+        for emp_id in ids_empleados:
+            if AsignacionProyectoDAO.asignar_empleado(id_p, emp_id):
+                asignados += 1
+            else:
+                ya_asignados += 1
+
+        print(
+            f"Proceso completado. Nuevas asignaciones: {asignados}"
+            + (f" | Ya asignados previamente: {ya_asignados}." if ya_asignados else ".")
+        )
+
+    def _ver_proyectos_asignados(self) -> None:
+        asignaciones = AsignacionProyectoDAO.listar_proyectos_con_empleados()
+        if not asignaciones:
+            print("No hay proyectos asignados a empleados.")
+            return
+
+        print("\n=== PROYECTOS ASIGNADOS ===")
+        for item in asignaciones:
+            print(
+                f"Proyecto ID: {item['proyecto_id']} | {item['nombre_proyecto']} "
+                f"(Estado: {item['estado_proyecto']})"
+            )
+            for emp in item["empleados"]:
+                print(f"   - Empleado ID: {emp['id']} | {emp['nombre']} ({emp['correo']})")
 
     def _revisar_registros_tiempo(self) -> None:
         try:
