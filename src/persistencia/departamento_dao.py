@@ -96,6 +96,11 @@ class DepartamentoDAO:
         cursor = conexion.cursor()
         try:
             m = cls._marcador()
+            # Los empleados de ese departamento quedan sin departamento antes de borrarlo.
+            cursor.execute(
+                f"UPDATE empleado SET departamento_id = NULL WHERE departamento_id = {m}",
+                (id_departamento,),
+            )
             sql = f"DELETE FROM departamento WHERE id = {m}"
             cursor.execute(sql, (id_departamento,))
             conexion.commit()

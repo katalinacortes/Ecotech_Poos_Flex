@@ -152,7 +152,6 @@ class MenuConsola:
         while True:
             print("\n=== ACCESO AL SISTEMA ===")
             print("1. Iniciar sesión")
-            print("2. Registrarse")
             print("0. Salir")
             opcion = input("Selecciona una opción: ").strip()
 
@@ -168,9 +167,6 @@ class MenuConsola:
                 rol_legible = "Administrador" if usuario.rol == "admin" else "Empleado"
                 print(f"Sesión iniciada como {rol_legible} ({correo}).")
                 return usuario
-
-            elif opcion == "2":
-                self._registrar_usuario()
 
             elif opcion == "0":
                 return None
@@ -203,6 +199,8 @@ class MenuConsola:
             print("3. Menu de Proyectos")
             print("4. Revisar registros de tiempo")
             print("5. Cerrar proyecto")
+            print("6. Registrar usuario (empleado o administrador)")
+            print("7. Asignar empleado a departamento / proyecto")
             print("0. Salir")
             opcion = input("Selecciona una opción: ").strip()
 
@@ -216,6 +214,11 @@ class MenuConsola:
                 self._revisar_registros_tiempo()
             elif opcion == "5":
                 self._cerrar_proyecto()
+            elif opcion == "6":
+                # Solo un administrador con sesión iniciada puede registrar usuarios.
+                self._registrar_usuario()
+            elif opcion == "7":
+                self._asignaciones()
             elif opcion == "0":
                 print("Cerrando sesión...")
                 break
@@ -466,6 +469,139 @@ class MenuConsola:
             f"Proceso completado. Nuevas asignaciones: {asignados}"
             + (f" | Ya asignados previamente: {ya_asignados}." if ya_asignados else ".")
         )
+
+    # ==================== ASIGNACIONES DE EMPLEADOS ====================
+    @staticmethod
+    def _nombre_departamento(departamento_id: int | None) -> str:
+        if departamento_id is None:
+            return "Sin departamento"
+        for d in DepartamentoDAO.listar():
+            if d.id == departamento_id:
+                return d.nombre
+        return "Sin departamento"
+
+    def _elegir_empleado(self):
+        empleados = EmpleadoDAO.listar()
+        if not empleados:
+            print("No hay empleados registrados.")
+            return None
+        print("\n--- Empleados ---")
+        for e in empleados:
+            print(f"ID: {e.id} | {e.nombre} ({e.correo})")
+        emp = EmpleadoDAO.buscar_por_id(self._leer_entero("ID del empleado: "))
+        if emp is None:
+            print("No existe un empleado con ese ID.")
+        return emp
+
+    def _asignaciones(self) -> None:
+        while True:
+            print("\n[ASIGNACIONES DE EMPLEADOS]")
+            print("1. Asignar empleado a un departamento")
+            print("2. Quitar empleado de su departamento")
+            print("3. Asignar empleado(s) a un proyecto")
+            print("4. Quitar empleado de un proyecto")
+            print("5. Ver departamento y proyectos de un empleado")
+            print("0. Volver")
+            op = input("Opción: ").strip()
+
+            try:
+                if op == "1":
+                    self._asignar_departamento()
+                elif op == "2":
+                    self._quitar_departamento()
+                elif op == "3":
+                    self._asignar_proyecto()
+                elif op == "4":
+                    self._quitar_de_proyecto()
+                elif op == "5":
+                    self._ver_asignaciones_empleado()
+                elif op == "0":
+                    break
+                else:
+                    print("Opción no válida.")
+            except ValueError as err:
+                print(f"Error de validación: {err}")
+            except Exception as err:
+                print(f"Error en base de datos: {err}")
+
+    def _asignar_departamento(self) -> None:
+        deptos = DepartamentoDAO.listar()
+        if not deptos:
+            print("No hay departamentos. Créalos primero en 'Menu de Departamentos'.")
+            return
+        emp = self._elegir_empleado()
+        if emp is None:
+            return
+        print("\n--- Departamentos ---")
+        for d in deptos:
+            print(f"ID: {d.id} | {d.nombre}")
+        id_d = self._leer_entero("ID del departamento: ")
+        depto = next((d for d in deptos if d.id == id_d), None)
+        if depto is None:
+            print("No existe un departamento con ese ID.")
+            return
+        actual = EmpleadoDAO.obtener_departamento_id(emp.id)
+        if actual == depto.id:
+            print(f"{emp.nombre} ya pertenece al departamento '{depto.nombre}'.")
+            return
+        EmpleadoDAO.asignar_departamento(emp.id, depto.id)
+        if actual is None:
+            print(f"{emp.nombre} fue asignado/a al departamento '{depto.nombre}'.")
+        else:
+            print(
+                f"{emp.nombre} fue cambiado/a de '{self._nombre_departamento(actual)}' "
+                f"a '{depto.nombre}'."
+            )
+
+    def _quitar_departamento(self) -> None:
+        emp = self._elegir_empleado()
+        if emp is None:
+            return
+        actual = EmpleadoDAO.obtener_departamento_id(emp.id)
+        if actual is None:
+            print(f"{emp.nombre} no tiene departamento asignado.")
+            return
+        EmpleadoDAO.asignar_departamento(emp.id, None)
+        print(f"Se quitó a {emp.nombre} del departamento '{self._nombre_departamento(actual)}'.")
+
+    def _quitar_de_proyecto(self) -> None:
+        emp = self._elegir_empleado()
+        if emp is None:
+            return
+        proyectos = AsignacionProyectoDAO.proyectos_de_empleado(emp.id)
+        if not proyectos:
+            print(f"{emp.nombre} no tiene proyectos asignados.")
+            return
+        print(f"\n--- Proyectos de {emp.nombre} ---")
+        for p in proyectos:
+            estado = "Cerrado" if p.esta_cerrado() else "Activo"
+            print(f"ID: {p.id} | {p.nombre_proyecto} ({estado})")
+        id_p = self._leer_entero("ID del proyecto: ")
+        proyecto = next((p for p in proyectos if p.id == id_p), None)
+        if proyecto is None:
+            print("Ese proyecto no está en la lista del empleado.")
+            return
+        if proyecto.esta_cerrado():
+            print("El proyecto está cerrado (solo lectura); no se pueden quitar empleados.")
+            return
+        AsignacionProyectoDAO.quitar_empleado(proyecto.id, emp.id)
+        print(f"Se quitó a {emp.nombre} del proyecto '{proyecto.nombre_proyecto}'.")
+
+    def _ver_asignaciones_empleado(self) -> None:
+        emp = self._elegir_empleado()
+        if emp is None:
+            return
+        print(f"\n=== ASIGNACIONES DE {emp.nombre.upper()} ===")
+        depto_id = EmpleadoDAO.obtener_departamento_id(emp.id)
+        print(f"Departamento: {self._nombre_departamento(depto_id)}")
+        proyectos = AsignacionProyectoDAO.proyectos_de_empleado(emp.id)
+        if not proyectos:
+            print("Proyectos: ninguno")
+            return
+        print("Proyectos:")
+        for p in proyectos:
+            estado = "Cerrado" if p.esta_cerrado() else "Activo"
+            print(f"  - {p.nombre_proyecto} (ID {p.id}, {estado})")
 
     def _ver_proyectos_asignados(self) -> None:
         asignaciones = AsignacionProyectoDAO.listar_proyectos_con_empleados()

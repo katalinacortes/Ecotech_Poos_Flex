@@ -162,3 +162,33 @@ class EmpleadoDAO:
         finally:
             cursor.close()
             conexion.close()
+
+    @classmethod
+    def asignar_departamento(cls, id_empleado: int, id_departamento: int | None) -> int:
+        """Asigna el empleado a un departamento. Con None se le quita el departamento."""
+        conexion = abrir_conexion()
+        cursor = conexion.cursor()
+        try:
+            m = cls._marcador()
+            cursor.execute(
+                f"UPDATE empleado SET departamento_id = {m} WHERE id = {m}",
+                (id_departamento, id_empleado),
+            )
+            conexion.commit()
+            return cursor.rowcount
+        finally:
+            cursor.close()
+            conexion.close()
+
+    @classmethod
+    def obtener_departamento_id(cls, id_empleado: int) -> int | None:
+        conexion = abrir_conexion()
+        cursor = conexion.cursor()
+        try:
+            m = cls._marcador()
+            cursor.execute(f"SELECT departamento_id FROM empleado WHERE id = {m}", (id_empleado,))
+            fila = cursor.fetchone()
+            return fila[0] if fila else None
+        finally:
+            cursor.close()
+            conexion.close()
